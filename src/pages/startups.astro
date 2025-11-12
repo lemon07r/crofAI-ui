@@ -1,0 +1,85 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import MarketingHeader from '../components/MarketingHeader.astro';
+import MarketingFooter from '../components/MarketingFooter.astro';
+---
+
+<BaseLayout title="Startup credits — CrofAI" description="Apply for CrofAI startup credits and get discounted access to our inference platform.">
+  <MarketingHeader ctaHref="/signin" ctaLabel="Sign in" />
+  <main class="bg-[var(--bg)] px-6 py-16">
+    <section class="mx-auto w-full max-w-4xl rounded-3xl border border-white/10 bg-black/40 p-8 shadow-xl">
+      <div class="text-center">
+        <h1 class="text-3xl font-semibold text-white">Tell us about your startup</h1>
+        <p class="mt-2 text-sm text-[var(--text-muted)]">
+          Share how you plan to use CrofAI and we&apos;ll follow up with credits tailored to your stage.
+        </p>
+      </div>
+      <form method="post" class="mt-8 grid gap-6">
+        <div class="grid gap-4 md:grid-cols-2">
+          <div class="space-y-2">
+            <label class="text-sm text-[var(--text-muted)]" for="startup_name">Startup name</label>
+            <input
+              id="startup_name"
+              name="startup_name"
+              type="text"
+              required
+              class="w-full rounded-lg border border-white/10 bg-black/60 px-4 py-3 text-sm text-white outline-none transition focus:border-white/40 focus:ring-2 focus:ring-white/20"
+              placeholder="CrofAI"
+            />
+          </div>
+          <div class="space-y-2">
+            <label class="text-sm text-[var(--text-muted)]" for="website">Company website</label>
+            <input
+              id="website"
+              name="website"
+              type="url"
+              required
+              class="w-full rounded-lg border border-white/10 bg-black/60 px-4 py-3 text-sm text-white outline-none transition focus:border-white/40 focus:ring-2 focus:ring-white/20"
+              placeholder="https://example.com"
+            />
+          </div>
+        </div>
+        <div class="space-y-2">
+          <label class="text-sm text-[var(--text-muted)]" for="contact_email">Contact email</label>
+          <input
+            id="contact_email"
+            name="contact_email"
+            type="email"
+            required
+            class="w-full rounded-lg border border-white/10 bg-black/60 px-4 py-3 text-sm text-white outline-none transition focus:border-white/40 focus:ring-2 focus:ring-white/20"
+            placeholder="you@company.com"
+          />
+        </div>
+        <div class="space-y-2">
+          <label class="text-sm text-[var(--text-muted)]" for="description">What problem are you solving?</label>
+          <textarea
+            id="description"
+            name="description"
+            required
+            class="min-h-[140px] w-full rounded-lg border border-white/10 bg-black/60 px-4 py-3 text-sm text-white outline-none transition focus:border-white/40 focus:ring-2 focus:ring-white/20"
+            placeholder="Describe your product, target market, stage, and traction."
+          ></textarea>
+        </div>
+        <div class="space-y-2">
+          <label class="text-sm text-[var(--text-muted)]" for="use_case">How will you use CrofAI?</label>
+          <textarea
+            id="use_case"
+            name="use_case"
+            required
+            class="min-h-[140px] w-full rounded-lg border border-white/10 bg-black/60 px-4 py-3 text-sm text-white outline-none transition focus:border-white/40 focus:ring-2 focus:ring-white/20"
+            placeholder="Explain how our inference platform accelerates your roadmap."
+          ></textarea>
+        </div>
+        <div class="flex justify-end">
+          <button
+            type="submit"
+            class="rounded-full bg-white px-6 py-3 text-sm font-semibold text-black transition hover:bg-white/90"
+          >
+            Apply for credits
+          </button>
+        </div>
+      </form>
+    </section>
+  </main>
+  <MarketingFooter />
+</BaseLayout>

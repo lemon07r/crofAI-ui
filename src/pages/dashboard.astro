@@ -1,0 +1,8 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import DashboardPage from '../components/dashboard/DashboardPage.svelte';
+---
+
+<BaseLayout title="Dashboard — CrofAI" description="Visualize your usage and manage API tokens from the CrofAI dashboard.">
+  <DashboardPage client:load />
+</BaseLayout>

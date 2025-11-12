@@ -1,0 +1,30 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import MarketingHeader from '../components/MarketingHeader.astro';
+import MarketingFooter from '../components/MarketingFooter.astro';
+---
+
+<BaseLayout title="404 — CrofAI" description="We couldn't find the page you were looking for.">
+  <MarketingHeader ctaHref="/" ctaLabel="Back home" />
+  <main class="flex min-h-[70vh] flex-col items-center justify-center gap-6 bg-[var(--bg)] px-6 text-center">
+    <pre class="whitespace-pre border border-white/10 bg-black/50 px-6 py-4 font-mono text-sm text-white/80">
+{`   ____                ______ _
+  / ___|_ __ ___  ___ |  ____| | ___  __ _ _ __
+ | |   | '__/ _ \/ _ \| |_   | |/ _ \/ _\` | '_ \
+ | |___| | |  __/ (_) |  _|  | |  __/ (_| | | | |
+  \____|_|  \___|\___/|_|    |_|\___|\__,_|_| |_|`}
+    </pre>
+    <p class="max-w-lg text-sm text-[var(--text-muted)]">
+      The route you requested doesn&apos;t exist. Maybe check the playground, pricing, or dashboard instead.
+    </p>
+    <div class="flex flex-wrap justify-center gap-3">
+      <a href="/" class="rounded-full bg-white px-5 py-3 text-sm font-semibold text-black transition hover:bg-white/90">
+        Go home
+      </a>
+      <a href="/playground" class="rounded-full border border-white/20 px-5 py-3 text-sm font-semibold text-white transition hover:border-white/40 hover:bg-white/5">
+        Playground
+      </a>
+    </div>
+  </main>
+  <MarketingFooter />
+</BaseLayout>

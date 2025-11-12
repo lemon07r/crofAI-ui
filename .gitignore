@@ -1,0 +1,9 @@
+node_modules/
+.astro/
+dist/
+legacy/
+.env*
+playwright-report/
+test-results/
+.playwright/
+AGENTS.md

@@ -1,0 +1,36 @@
+---
+import ThemeToggle from './ThemeToggle.svelte';
+
+const {
+  ctaHref = '/signin',
+  ctaLabel = 'Sign In'
+} = Astro.props;
+---
+
+<header class="sticky top-0 z-40 border-b border-white/5 bg-[var(--bg)]/70 backdrop-blur">
+  <div class="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-4">
+    <a href="/" class="flex items-center gap-3 text-lg font-semibold tracking-tight">
+      <img
+        src="https://files.nahcrof.com/file/crofai-black.png"
+        alt="CrofAI"
+        class="h-10 w-auto"
+        loading="lazy"
+      />
+      <span class="hidden sm:inline text-[var(--text-muted)]">CrofAI</span>
+    </a>
+    <nav class="hidden items-center gap-6 text-sm text-[var(--text-muted)] md:flex">
+      <a class="transition hover:text-[var(--text)]" href="/pricing">Pricing</a>
+      <a class="transition hover:text-[var(--text)]" href="/docs">Documentation</a>
+      <a class="transition hover:text-[var(--text)]" href="/startups">Startups</a>
+    </nav>
+    <div class="flex items-center gap-3">
+      <ThemeToggle client:load />
+      <a
+        href={ctaHref}
+        class="inline-flex items-center rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+      >
+        {ctaLabel}
+      </a>
+    </div>
+  </div>
+</header>

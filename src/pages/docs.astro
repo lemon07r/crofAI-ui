@@ -1,0 +1,29 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import MarketingHeader from '../components/MarketingHeader.astro';
+import MarketingFooter from '../components/MarketingFooter.astro';
+---
+
+<BaseLayout title="Documentation — CrofAI" description="Explore CrofAI API documentation, SDKs, and integration guides.">
+  <MarketingHeader ctaHref="/signin" ctaLabel="Sign in" />
+  <main class="bg-[var(--bg)] px-6 py-16">
+    <section class="mx-auto flex w-full max-w-4xl flex-col gap-6 rounded-3xl border border-white/10 bg-black/40 p-8 text-left">
+      <h1 class="text-3xl font-semibold text-white">Documentation</h1>
+      <p class="text-sm text-[var(--text-muted)]">
+        We&apos;re putting the finishing touches on the new documentation site. In the meantime, refer to the resources below for API endpoints, SDK examples, and migration notes.
+      </p>
+      <ul class="space-y-4 text-sm text-white">
+        <li>
+          <a class="underline-offset-4 hover:underline" href="https://docs.crof.ai" target="_blank" rel="noreferrer">Official CrofAI docs</a>
+        </li>
+        <li>
+          <a class="underline-offset-4 hover:underline" href="mailto:nahcrof@gmail.com" rel="noreferrer">Contact support</a>
+        </li>
+        <li>
+          <a class="underline-offset-4 hover:underline" href="https://discord.gg/e8UeP7YdJW" target="_blank" rel="noreferrer">Join the Discord community</a>
+        </li>
+      </ul>
+    </section>
+  </main>
+  <MarketingFooter />
+</BaseLayout>

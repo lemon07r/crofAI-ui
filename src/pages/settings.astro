@@ -1,0 +1,8 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SettingsPage from '../components/settings/SettingsPage.svelte';
+---
+
+<BaseLayout title="Settings — CrofAI" description="Manage your CrofAI account, billing email, password, credits, and auto top-up preferences.">
+  <SettingsPage client:load />
+</BaseLayout>

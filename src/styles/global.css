@@ -1,0 +1,60 @@
+@import 'tailwindcss';
+
+@layer theme {
+  :root {
+    --bg: #000000;
+    --surface: #141414;
+    --surface-hover: #171717;
+    --border-subtle: rgba(255, 255, 255, 0.15);
+    --text: #e5e5e5;
+    --text-muted: #9c9c9c;
+    --accent: #6e48aa;
+    --accent-soft: #9467db;
+    --accent-gradient-from: #9b30ff;
+    --accent-gradient-to: #4169e1;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --bg: #000000;
+    --surface: #141414;
+    --surface-hover: #171717;
+    --border-subtle: rgba(255, 255, 255, 0.15);
+    --text: #e5e5e5;
+    --text-muted: #9c9c9c;
+  }
+
+  .light {
+    color-scheme: light;
+    --bg: #f8f9ff;
+    --surface: #ffffff;
+    --surface-hover: #f1f2f9;
+    --border-subtle: rgba(15, 23, 42, 0.08);
+    --text: #111322;
+    --text-muted: #4c4f63;
+    --accent: #6e48aa;
+    --accent-soft: #d5c4f5;
+  }
+}
+
+@layer base {
+  :root {
+    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: var(--bg);
+    color: var(--text);
+  }
+
+  html {
+    min-height: 100%;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: var(--bg);
+    color: var(--text);
+  }
+
+  a {
+    color: inherit;
+  }
+}

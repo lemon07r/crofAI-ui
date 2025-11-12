@@ -1,0 +1,65 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import MarketingHeader from '../components/MarketingHeader.astro';
+import MarketingFooter from '../components/MarketingFooter.astro';
+import RedirectOnLogin from '../components/RedirectOnLogin.svelte';
+---
+
+<BaseLayout title="CrofAI — The cheapest inference around" description="Run large models affordably with CrofAI. Stream responses in our upgraded playground, manage usage from a responsive dashboard, and scale confidently.">
+  <MarketingHeader />
+  <main class="relative overflow-hidden bg-[var(--bg)]">
+    <div class="pointer-events-none absolute inset-0">
+      <div class="absolute -left-12 top-24 h-48 w-48 -rotate-12 rounded-[30%] border border-[rgba(110,72,170,0.4)] bg-[radial-gradient(circle_at_top,_rgba(155,48,255,0.4),_transparent)] blur-sm" />
+      <div class="absolute right-0 top-60 h-40 w-40 rotate-45 rounded-3xl border border-[rgba(148,103,219,0.45)] bg-[radial-gradient(circle_at_top,_rgba(65,105,225,0.35),_transparent)]" />
+    </div>
+    <section class="relative z-10 mx-auto flex min-h-[70vh] w-full max-w-4xl flex-col items-center justify-center gap-6 px-6 text-center">
+      <RedirectOnLogin client:idle />
+      <p class="rounded-full border border-white/10 bg-white/5 px-4 py-1 text-xs uppercase tracking-widest text-[var(--text-muted)]">
+        Inference at startup-friendly prices
+      </p>
+      <h1 class="text-4xl font-semibold leading-tight text-white sm:text-5xl">
+        <span class="bg-gradient-to-r from-[var(--accent-gradient-from)] to-[var(--accent-gradient-to)] bg-clip-text text-transparent">The cheapest inference</span>
+        <br />
+        with delightful tooling
+      </h1>
+      <p class="max-w-2xl text-lg text-[var(--text-muted)]">
+        Launch experiments faster, stream results instantly, and keep full control over your usage with our redesigned dashboard and playground powered by Astro + Svelte.
+      </p>
+      <div class="flex flex-wrap items-center justify-center gap-4">
+        <a
+          href="/signin"
+          class="inline-flex items-center rounded-full bg-white px-6 py-3 text-sm font-semibold text-black transition hover:bg-white/90"
+        >
+          Get started
+        </a>
+        <a
+          href="/pricing"
+          class="inline-flex items-center rounded-full border border-white/20 px-6 py-3 text-sm font-semibold text-white transition hover:border-white/40 hover:bg-white/5"
+        >
+          View pricing
+        </a>
+      </div>
+      <div class="mt-12 grid w-full gap-6 rounded-3xl border border-white/5 bg-white/5/80 p-6 backdrop-blur sm:grid-cols-3">
+        <div class="text-left">
+          <h3 class="text-sm font-semibold text-white/90">Real-time streaming</h3>
+          <p class="mt-2 text-sm text-[var(--text-muted)]">
+            Experience a responsive playground with SSE streaming, markdown rendering, and keyboard shortcuts out of the box.
+          </p>
+        </div>
+        <div class="text-left">
+          <h3 class="text-sm font-semibold text-white/90">Usage transparency</h3>
+          <p class="mt-2 text-sm text-[var(--text-muted)]">
+            Monitor credits, requests, and per-model breakdowns in a modern dashboard built with shadcn-svelte components.
+          </p>
+        </div>
+        <div class="text-left">
+          <h3 class="text-sm font-semibold text-white/90">Built for teams</h3>
+          <p class="mt-2 text-sm text-[var(--text-muted)]">
+            Tailwind-powered theming, dark/light mode, and Playwright tests keep the UI consistent and collaborative.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <MarketingFooter />
+</BaseLayout>

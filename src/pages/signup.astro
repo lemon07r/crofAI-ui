@@ -1,0 +1,54 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import MarketingHeader from '../components/MarketingHeader.astro';
+import MarketingFooter from '../components/MarketingFooter.astro';
+---
+
+<BaseLayout title="Create account — CrofAI" description="Join CrofAI to unlock the upgraded playground, dashboard, and affordable inference pricing.">
+  <MarketingHeader ctaHref="/signin" ctaLabel="Sign in" />
+  <main class="flex min-h-[80vh] items-center justify-center bg-[var(--bg)] px-6 py-16">
+    <form method="post" class="w-full max-w-md space-y-6 rounded-3xl border border-white/10 bg-black/50 p-8 shadow-lg">
+      <div class="text-center">
+        <h1 class="text-2xl font-semibold text-white">Join CrofAI</h1>
+        <p class="mt-2 text-sm text-[var(--text-muted)]">
+          Create an account to access the dashboard, manage credits, and explore the playground.
+        </p>
+      </div>
+      <div class="space-y-4">
+        <div class="space-y-2">
+          <label class="text-sm text-[var(--text-muted)]" for="username">Username</label>
+          <input
+            id="username"
+            name="username"
+            type="text"
+            required
+            class="w-full rounded-lg border border-white/10 bg-black/60 px-4 py-3 text-sm text-white outline-none transition focus:border-white/40 focus:ring-2 focus:ring-white/20"
+            placeholder="Choose a username"
+          />
+        </div>
+        <div class="space-y-2">
+          <label class="text-sm text-[var(--text-muted)]" for="password">Password</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            required
+            class="w-full rounded-lg border border-white/10 bg-black/60 px-4 py-3 text-sm text-white outline-none transition focus:border-white/40 focus:ring-2 focus:ring-white/20"
+            placeholder="Choose a secure password"
+          />
+        </div>
+      </div>
+      <button
+        type="submit"
+        class="w-full rounded-full bg-white px-4 py-3 text-sm font-semibold text-black transition hover:bg-white/90"
+      >
+        Create account
+      </button>
+      <p class="text-center text-sm text-[var(--text-muted)]">
+        Already have an account?
+        <a href="/signin" class="font-medium text-white hover:underline">Sign in</a>
+      </p>
+    </form>
+  </main>
+  <MarketingFooter />
+</BaseLayout>
