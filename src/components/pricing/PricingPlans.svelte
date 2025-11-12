@@ -50,13 +50,15 @@
     }
   ];
 
-  let loggedIn = false;
-  let currentPlan: PlanId = 'free';
-  let loadingPlan = true;
-  let modalPlan: PlanId | null = null;
-  let modalMessage = '';
-  let models: ModelRow[] = [];
-  let loadingModels = true;
+  let loggedIn = $state(false);
+  let currentPlan = $state<PlanId>('free');
+  let loadingPlan = $state(true);
+  let planError = $state<string | null>(null);
+  let modalPlan = $state<PlanId | null>(null);
+  let modalMessage = $state('');
+  let models = $state<ModelRow[]>([]);
+  let loadingModels = $state(true);
+  let modelsError = $state<string | null>(null);
 
   const planNameMap: Record<PlanId, string> = {
     free: 'Free/Pay-as-you-go',
@@ -74,26 +76,115 @@
     await Promise.all([loadPlan(), loadModels()]);
   });
 
+  const request = async (path: string) => {
+    try {
+      const response = await fetch(resolveUrl(path), { credentials: 'include' });
+      const contentType = response.headers.get('content-type') ?? '';
+      const text = await response.text();
+      let json: unknown = null;
+
+      if (contentType.includes('application/json')) {
+        try {
+          json = JSON.parse(text);
+        } catch (error) {
+          console.warn(`Failed to parse ${path} response`, error);
+        }
+      }
+
+      return { ok: response.ok, json, text };
+    } catch (error) {
+      console.warn(`Request failed for ${path}`, error);
+      return { ok: false, json: null, text: '' };
+    }
+  };
+
+  const detectSignedOut = (value: unknown) => {
+    if (value == null) return true;
+    if (typeof value === 'string') {
+      const snippet = value.trim().toLowerCase();
+      if (!snippet) return true;
+      return snippet === 'no' || snippet.includes('sign in') || snippet.includes('signin');
+    }
+    if (typeof value === 'object') {
+      const payload = value as Record<string, unknown>;
+      const message = payload.message ?? payload.error;
+      if (typeof message === 'string') {
+        return message.toLowerCase().includes('sign');
+      }
+    }
+    return false;
+  };
+
+  const toPlanId = (value: string): PlanId => {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'hobby' || normalized === 'pro') return normalized;
+    return 'free';
+  };
+
+  const formatPrice = (value: unknown) => {
+    if (value == null) return null;
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) {
+      if (numeric === 0) return 'Free';
+      if (numeric < 0.0001) return `$${numeric.toExponential(2)}`;
+      return `$${numeric.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')}`;
+    }
+    const text = String(value);
+    if (!text) return null;
+    if (text.toLowerCase() === 'free') return 'Free';
+    return text.startsWith('$') ? text : `$${text}`;
+  };
+
+  const ensureSession = async () => {
+    const result = await request('/user-api/credits');
+    if (!result.ok) {
+      loggedIn = false;
+      return false;
+    }
+    const payload = result.json ?? result.text;
+    const signedOut = detectSignedOut(payload);
+    loggedIn = !signedOut;
+    return !signedOut;
+  };
+
   async function loadPlan() {
     loadingPlan = true;
+    planError = null;
+
     try {
-      const response = await fetch(resolveUrl('/user-api/plan'), { credentials: 'include' });
-      if (response.ok) {
-        const data = await response.json().catch(() => ({}));
-        loggedIn = true;
-        const candidate = (data?.plan ?? data?.current_plan ?? data?.tier ?? 'free').toLowerCase();
-        if (candidate === 'hobby' || candidate === 'pro' || candidate === 'free') {
-          currentPlan = candidate;
-        } else {
-          currentPlan = 'free';
+      const result = await request('/user-api/plan');
+      if (!result.ok) {
+        const sessionOk = await ensureSession();
+        currentPlan = 'free';
+        if (sessionOk) {
+          planError = 'Unable to load your current plan. Please try again shortly.';
         }
-      } else {
+        return;
+      }
+
+      const payload = result.json ?? result.text;
+      if (detectSignedOut(payload)) {
         loggedIn = false;
         currentPlan = 'free';
+        return;
       }
-    } catch {
-      loggedIn = false;
+
+      loggedIn = true;
+
+      if (typeof payload === 'string') {
+        currentPlan = toPlanId(payload);
+        return;
+      }
+
+      if (payload && typeof payload === 'object') {
+        const record = payload as Record<string, unknown>;
+        const planValue = record.plan ?? record.current_plan ?? record.tier ?? record.name ?? 'free';
+        currentPlan = toPlanId(String(planValue));
+        return;
+      }
+
       currentPlan = 'free';
+      planError = 'Unexpected plan response. Defaulting to Free tier.';
     } finally {
       loadingPlan = false;
     }
@@ -101,29 +192,48 @@
 
   async function loadModels() {
     loadingModels = true;
+    modelsError = null;
     try {
-      const response = await fetch(resolveUrl('/v2/models'), { credentials: 'include' });
-      if (!response.ok) throw new Error('Unable to load models');
-      const payload = await response.json();
-      const list: any[] = payload?.data ?? payload?.models ?? [];
+      const result = await request('/v2/models');
+      if (!result.ok) throw new Error('Unable to load models');
+      const payload = result.json ?? result.text;
+
+      let list: any[] = [];
+      if (Array.isArray(payload)) {
+        list = payload;
+      } else if (payload && typeof payload === 'object') {
+        const record = payload as Record<string, unknown>;
+        if (Array.isArray(record.data)) {
+          list = record.data as any[];
+        } else if (Array.isArray(record.models)) {
+          list = record.models as any[];
+        }
+      }
 
       models = list.map((model) => {
-        const pricing = model.pricing ?? {};
-        const promptPrice = pricing.prompt ?? pricing.input ?? null;
-        const completionPrice = pricing.completion ?? pricing.output ?? null;
+        const pricing = model?.pricing ?? {};
+        const promptPrice = formatPrice(pricing.prompt ?? pricing.input);
+        const completionPrice = formatPrice(pricing.completion ?? pricing.output);
         return {
-          id: model.id ?? model.name ?? 'unknown-model',
-          quantization: model.quantization ?? model.q,
-          context: model.context_length ?? model.contextLength ?? model.context ?? null,
-          maxCompletion: model.max_completion_tokens ?? model.maxTokens ?? null,
-          promptPrice: promptPrice != null ? `$${promptPrice}` : null,
-          completionPrice: completionPrice != null ? `$${completionPrice}` : null,
-          speed: model.speed ?? model.tokens_per_second ?? null
+          id: model?.id ?? model?.name ?? 'unknown-model',
+          quantization: model?.quantization ?? model?.q ?? '—',
+          context: model?.context_length ?? model?.contextLength ?? model?.context ?? '—',
+          maxCompletion: model?.max_completion_tokens ?? model?.maxTokens ?? '—',
+          promptPrice,
+          completionPrice,
+          speed: Number.isFinite(Number(model?.speed ?? model?.tokens_per_second))
+            ? Number(model?.speed ?? model?.tokens_per_second)
+            : undefined
         } satisfies ModelRow;
       });
+
+      if (!models.length) {
+        modelsError = 'No models returned from the pricing API.';
+      }
     } catch (error) {
       console.warn('Failed to load pricing models', error);
       models = [];
+      modelsError = 'Unable to load model catalog right now. Please try again later.';
     } finally {
       loadingModels = false;
     }
@@ -179,17 +289,22 @@
     <p class="mt-3 text-lg text-[var(--text-muted)]">
       Keep latency low and predictability high. Toggle plans without rotating keys.
     </p>
+    {#if loggedIn && !loadingPlan}
+      <p class="mt-2 text-sm text-emerald-200">
+        You are currently on the {planNameMap[currentPlan]} plan.
+      </p>
+    {/if}
   </div>
 
   <div class="mt-12 grid gap-6 md:grid-cols-3">
-    {#each planCards as card}
+    {#each planCards as card (card.id)}
       <Card.Root class="flex h-full flex-col justify-between border border-white/10 bg-black/40 p-6">
         <div class="space-y-4">
           <Card.Title class="text-2xl text-white">{card.name}</Card.Title>
           <p class="text-sm text-[var(--text-muted)]">{card.description}</p>
           <p class="text-3xl font-semibold text-white">{card.price}</p>
           <ul class="space-y-2 text-sm text-[var(--text-muted)]">
-            {#each card.bullets as bullet}
+            {#each card.bullets as bullet (bullet)}
               <li>• {bullet}</li>
             {/each}
           </ul>
@@ -200,20 +315,24 @@
               Checking your plan…
             </div>
           {:else if !loggedIn}
-            <Button asChild class="w-full">
-              <a href="/signin">Sign in to upgrade</a>
+            <Button class="w-full" onclick={() => (window.location.href = resolveUrl('/signin'))}>
+              Sign in to upgrade
             </Button>
           {:else if currentPlan === card.id}
             <div class="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-4 py-2 text-center text-sm text-[var(--bright-text)]">
               You have this plan
             </div>
           {:else}
-            <Button class="w-full" on:click={() => showPlanModal(card.id)}>{planButtonLabel(card.id)}</Button>
+            <Button class="w-full" onclick={() => showPlanModal(card.id)}>{planButtonLabel(card.id)}</Button>
           {/if}
         </div>
       </Card.Root>
     {/each}
   </div>
+
+  {#if planError}
+    <p class="mt-4 text-center text-sm text-rose-200">{planError}</p>
+  {/if}
 
   <Card.Root class="mt-16 border border-white/10 bg-black/30 p-6">
     <Card.Title class="text-white">Large Language Model pricing</Card.Title>
@@ -240,10 +359,12 @@
             </tr>
           {:else if models.length === 0}
             <tr class="bg-black/30">
-              <td colspan="6" class="px-4 py-6 text-center text-sm text-[var(--text-muted)]">Model pricing unavailable right now.</td>
+              <td colspan="6" class="px-4 py-6 text-center text-sm text-[var(--text-muted)]">
+                {modelsError ?? 'Model pricing unavailable right now.'}
+              </td>
             </tr>
           {:else}
-            {#each models as model, index}
+            {#each models as model, index (model.id)}
               <tr class={index % 2 === 0 ? 'bg-black/30' : 'bg-black/20'}>
                 <td class="px-4 py-4 font-medium text-white">
                   <div class="flex items-center gap-2">
@@ -251,7 +372,7 @@
                     <button
                       class="rounded-full border border-white/10 p-1 text-[var(--text-muted)] transition hover:border-white/30 hover:text-white"
                       type="button"
-                      on:click={() => copyModelId(model.id)}
+                      onclick={() => copyModelId(model.id)}
                       aria-label={`Copy ${model.id}`}
                     >
                       <Copy class="h-3.5 w-3.5" />
@@ -279,7 +400,7 @@
         <p class="font-medium text-white">Need enterprise volume?</p>
         <p class="text-sm text-[var(--text-muted)]">Regional routing, custom SLAs, and on-prem deployments available.</p>
       </div>
-      <Button variant="outline" on:click={() => {
+      <Button variant="outline" onclick={() => {
         window.location.href = 'mailto:nahcrof@gmail.com?subject=CrofAI%20Enterprise%20Inquiry';
         toast('Opening email client…');
       }}>Contact sales</Button>
@@ -294,8 +415,8 @@
           <p class="text-sm text-[var(--text-muted)]">{modalMessage}</p>
         </div>
         <div class="flex flex-wrap justify-end gap-3">
-          <Button variant="ghost" on:click={closeModal}>Cancel</Button>
-          <Button on:click={confirmPlanChange}>
+          <Button variant="ghost" onclick={closeModal}>Cancel</Button>
+          <Button onclick={confirmPlanChange}>
             Yes, continue
           </Button>
         </div>

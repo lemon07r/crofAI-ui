@@ -1,73 +1,83 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { Switch } from '$lib/components/ui/switch/index.js';
 
-  let currentTheme = $state<'light' | 'dark'>('dark');
   let mounted = false;
   let mediaQuery: MediaQueryList | undefined;
+  let hasExplicitPreference = false;
+  let isDark = $state(false);
 
-  const applyTheme = (mode: 'light' | 'dark') => {
-    const root = document.documentElement;
-    root.classList.remove('light', 'dark');
-    root.classList.add(mode);
-    root.dataset.theme = mode;
-    localStorage.setItem('theme', mode);
-    currentTheme = mode;
+  const applyAndPersist = (mode: 'light' | 'dark') => {
+    if (typeof document !== 'undefined') {
+      const root = document.documentElement;
+      root.classList.remove('light', 'dark');
+      root.classList.add(mode);
+      root.dataset.theme = mode;
+    }
+
+    try {
+      localStorage.setItem('theme', mode);
+    } catch (error) {
+      console.warn('Theme persistence failed', error);
+    }
   };
 
-  const detectInitialTheme = (): 'light' | 'dark' => {
-    const stored = localStorage.getItem('theme');
-    if (stored === 'light' || stored === 'dark') {
-      return stored;
+  const detectInitialTheme = () => {
+    if (typeof window === 'undefined') return 'light' as const;
+    try {
+      const stored = localStorage.getItem('theme');
+      if (stored === 'light' || stored === 'dark') {
+        hasExplicitPreference = true;
+        return stored;
+      }
+    } catch (error) {
+      console.warn('Theme storage lookup failed', error);
     }
     mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     return mediaQuery.matches ? 'dark' : 'light';
   };
 
   const handleMediaChange = (event: MediaQueryListEvent) => {
-    if (!mounted) return;
-    const stored = localStorage.getItem('theme');
-    if (!stored) {
-      applyTheme(event.matches ? 'dark' : 'light');
-    }
+    if (!mounted || hasExplicitPreference) return;
+    isDark = event.matches;
+    applyAndPersist(isDark ? 'dark' : 'light');
   };
 
-  const handleToggle = (checked: boolean) => {
+  const handleToggle = (event: CustomEvent<boolean>) => {
     if (!mounted) return;
-    applyTheme(checked ? 'dark' : 'light');
+    hasExplicitPreference = true;
+    isDark = event.detail;
+    applyAndPersist(isDark ? 'dark' : 'light');
   };
 
   onMount(() => {
     mounted = true;
     try {
-      const mode = detectInitialTheme();
-      applyTheme(mode);
-      if (!mediaQuery) {
-        mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      }
-      mediaQuery?.addEventListener('change', handleMediaChange);
+      const initialTheme = detectInitialTheme();
+      isDark = initialTheme === 'dark';
+      applyAndPersist(initialTheme);
+      mediaQuery ??= window.matchMedia('(prefers-color-scheme: dark)');
+      mediaQuery.addEventListener('change', handleMediaChange);
     } catch (error) {
       console.error('Theme toggle init error', error);
     }
-
-    return () => {
-      mediaQuery?.removeEventListener('change', handleMediaChange);
-    };
   });
 
   onDestroy(() => {
     mediaQuery?.removeEventListener('change', handleMediaChange);
     mounted = false;
   });
+
+  const themeLabel = $derived(isDark ? 'dark' : 'light');
 </script>
 
 <div class="flex items-center gap-2">
   <Switch
     aria-label="Toggle dark mode"
-    checked={currentTheme === 'dark'}
-    on:checkedChange={(event) => handleToggle(event.detail as boolean)}
+    bind:checked={isDark}
+    oncheckedChange={handleToggle}
   />
   <span class="hidden sm:inline text-sm text-[var(--text-muted)]">
-    {currentTheme === 'dark' ? 'Dark' : 'Light'}
+    {themeLabel === 'dark' ? 'Dark' : 'Light'}
   </span>
 </div>

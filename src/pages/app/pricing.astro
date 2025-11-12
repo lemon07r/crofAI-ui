@@ -1,0 +1,8 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import PricingPage from '../../components/pricing/PricingPage.svelte';
+---
+
+<BaseLayout title="Pricing — CrofAI" description="Upgrade or downgrade your CrofAI plan and inspect model pricing.">
+  <PricingPage client:load />
+</BaseLayout>

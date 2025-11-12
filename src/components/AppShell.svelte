@@ -30,18 +30,24 @@
   export let showDocsLink = true;
 
   const navItems = [
-    { href: '/playground', label: 'Playground', icon: Bot },
-    { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { href: '/pricing', label: 'Pricing', icon: CreditCard },
-    { href: '/settings', label: 'Settings', icon: SettingsIcon }
+    { path: '/playground', label: 'Playground', icon: Bot },
+    { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { path: '/app/pricing', label: 'Pricing', icon: CreditCard },
+    { path: '/settings', label: 'Settings', icon: SettingsIcon }
   ];
 
   const secondaryItems = [
-    { href: '/docs', label: 'Documentation', icon: BookText, hidden: !showDocsLink },
-    { href: '/logout', label: 'Logout', icon: LogOut }
+    { path: '/docs', label: 'Documentation', icon: BookText, hidden: !showDocsLink },
+    { path: '/logout', label: 'Logout', icon: LogOut }
   ];
 
   const isActive = (href: string) => currentPath === href;
+
+  const navigate = (href: string) => {
+    if (typeof window !== 'undefined') {
+      window.location.href = href;
+    }
+  };
 
   if (typeof document !== 'undefined') {
     const theme = document.documentElement.dataset.theme;
@@ -58,10 +64,10 @@
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton>
-            <a href="/" class="flex items-center gap-3">
+            <button type="button" class="flex items-center gap-3" onclick={() => navigate('/')}>
               <img src="https://files.nahcrof.com/file/crofai-black.png" alt="CrofAI" class="h-8 w-auto" />
               <span class="font-semibold">CrofAI</span>
-            </a>
+            </button>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
@@ -70,14 +76,14 @@
       <SidebarGroup>
         <SidebarGroupLabel>Overview</SidebarGroupLabel>
         <SidebarMenu>
-          {#each navItems as item (item.href)}
+          {#each navItems as item (item.path)}
             <SidebarMenuItem>
-              <SidebarMenuButton isActive={isActive(item.href)}>
+              <SidebarMenuButton isActive={isActive(item.path)}>
                 {#snippet child({ props })}
-                  <a href={item.href} {...props}>
+                  <button type="button" onclick={() => navigate(item.path)} {...props}>
                     <item.icon class="h-4 w-4" />
                     <span>{item.label}</span>
-                  </a>
+                  </button>
                 {/snippet}
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -87,14 +93,14 @@
       <SidebarGroup>
         <SidebarGroupLabel>Account</SidebarGroupLabel>
         <SidebarMenu>
-          {#each secondaryItems.filter((item) => !item.hidden) as item (item.href)}
+          {#each secondaryItems.filter((item) => !item.hidden) as item (item.path)}
             <SidebarMenuItem>
-              <SidebarMenuButton isActive={isActive(item.href)}>
+              <SidebarMenuButton isActive={isActive(item.path)}>
                 {#snippet child({ props })}
-                  <a href={item.href} {...props}>
+                  <button type="button" onclick={() => navigate(item.path)} {...props}>
                     <item.icon class="h-4 w-4" />
                     <span>{item.label}</span>
-                  </a>
+                  </button>
                 {/snippet}
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -126,8 +132,8 @@
       </div>
       <div class="flex items-center gap-3">
         <ThemeToggle />
-        <Button asChild variant="secondary" size="sm">
-          <a href="/pricing">Upgrade</a>
+        <Button variant="secondary" size="sm" onclick={() => navigate('/app/pricing')}>
+          Upgrade
         </Button>
       </div>
     </header>
