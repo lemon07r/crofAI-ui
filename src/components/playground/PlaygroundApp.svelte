@@ -6,6 +6,7 @@
   import Showdown from 'showdown';
   import DOMPurify from 'dompurify';
   import { parseSSE } from '$lib/utils/sse';
+  import { resolveUrl } from '$lib/utils/api';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
   import * as Select from '$lib/components/ui/select/index.js';
   import { Slider } from '$lib/components/ui/slider/index.js';
@@ -48,7 +49,7 @@
 
   async function loadModels() {
     try {
-      const res = await fetch('/v2/models');
+      const res = await fetch(resolveUrl('/v2/models'), { credentials: 'include' });
       if (!res.ok) throw new Error('Unable to load models');
       const payload = await res.json();
       const list: ModelInfo[] = payload?.data ?? payload?.models ?? [];
@@ -89,9 +90,10 @@
     isLoading = true;
 
     try {
-      const response = await fetch('/v2/chat/completions', {
+      const response = await fetch(resolveUrl('/v2/chat/completions'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           model: selectedModel,
           stream: true,
@@ -215,7 +217,7 @@
               <span>Temperature</span>
               <span class="text-[var(--text)]">{temperature.toFixed(1)}</span>
             </p>
-            <Slider min={0} max={2} step={0.1} bind:value={temperature} type="single" />
+            <Slider min={0} max={1} step={0.1} bind:value={temperature} type="single" />
           </div>
 
           <div class="flex-1">

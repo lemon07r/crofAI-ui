@@ -23,7 +23,6 @@
   import SettingsIcon from '@lucide/svelte/icons/settings';
   import LogOut from '@lucide/svelte/icons/log-out';
   import { Toaster } from 'svelte-sonner';
-  import { resolve } from '$app/paths';
 
   export let currentPath: string = '/';
   export let heading: string = '';
@@ -59,7 +58,7 @@
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton>
-            <a href={resolve('/')} class="flex items-center gap-3">
+            <a href="/" class="flex items-center gap-3">
               <img src="https://files.nahcrof.com/file/crofai-black.png" alt="CrofAI" class="h-8 w-auto" />
               <span class="font-semibold">CrofAI</span>
             </a>
@@ -75,7 +74,7 @@
             <SidebarMenuItem>
               <SidebarMenuButton isActive={isActive(item.href)}>
                 {#snippet child({ props })}
-                  <a href={resolve(item.href)} {...props}>
+                  <a href={item.href} {...props}>
                     <item.icon class="h-4 w-4" />
                     <span>{item.label}</span>
                   </a>
@@ -92,7 +91,7 @@
             <SidebarMenuItem>
               <SidebarMenuButton isActive={isActive(item.href)}>
                 {#snippet child({ props })}
-                  <a href={resolve(item.href)} {...props}>
+                  <a href={item.href} {...props}>
                     <item.icon class="h-4 w-4" />
                     <span>{item.label}</span>
                   </a>
@@ -128,7 +127,7 @@
       <div class="flex items-center gap-3">
         <ThemeToggle />
         <Button asChild variant="secondary" size="sm">
-          <a href={resolve('/pricing')}>Upgrade</a>
+          <a href="/pricing">Upgrade</a>
         </Button>
       </div>
     </header>

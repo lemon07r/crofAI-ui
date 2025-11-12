@@ -15,9 +15,14 @@
     autoTopUp?: boolean;
   }
 
+  import { resolveUrl } from '$lib/utils/api';
+
   const fetchJSON = async (url: string, options?: RequestInit) => {
     try {
-      const response = await fetch(url, options);
+      const response = await fetch(resolveUrl(url), {
+        credentials: options?.credentials ?? 'include',
+        ...options
+      });
       const text = await response.text();
       if (!response.ok) throw new Error(text || response.statusText);
       try {
@@ -69,13 +74,7 @@
       toast('Enter an email before updating.');
       return;
     }
-    try {
-      await fetch(`/settings-api/update-email/${encodeURIComponent(email.trim())}`);
-      toast.success('Email update requested. Check your inbox.');
-    } catch (error) {
-      toast.error('Failed to update email');
-      console.error(error);
-    }
+    window.location.href = resolveUrl(`/settings-api/update-email/${encodeURIComponent(email.trim())}`);
   };
 
   const updatePassword = async () => {
@@ -88,9 +87,10 @@
       return;
     }
     try {
-      const response = await fetch('/settings-api/update-password', {
+      const response = await fetch(resolveUrl('/settings-api/update-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ currentPassword, newPassword })
       });
       const result = await response.json().catch(() => ({}));
@@ -111,9 +111,10 @@
   const toggleAutoTopUp = async (value: boolean) => {
     autoTopUp = value;
     try {
-      await fetch('/settings-api/auto-top-up', {
+      await fetch(resolveUrl('/settings-api/auto-top-up'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ toggle: value ? 'on' : 'off' })
       });
       toast.success(`Auto top up turned ${value ? 'on' : 'off'}`);
@@ -129,7 +130,7 @@
       toast('Add an email before purchasing credits.');
       return;
     }
-    window.location.href = '/settings-api/add-credits';
+    window.location.href = resolveUrl('/settings-api/add-credits');
   };
 
   const manageBilling = () => {
@@ -143,7 +144,7 @@
   const deleteAccount = () => {
     const confirmation = window.prompt('Type "Delete my account" to continue');
     if (confirmation === 'Delete my account') {
-      window.location.href = '/settings-api/delete-user';
+      window.location.href = resolveUrl('/settings-api/delete-user');
     } else {
       toast('Deletion cancelled');
     }

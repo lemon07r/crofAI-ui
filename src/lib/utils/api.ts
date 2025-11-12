@@ -1,5 +1,15 @@
+const base = (import.meta.env.PUBLIC_API_URL ?? '').replace(/\/$/, '');
+
+export const resolveUrl = (input: string) => {
+  if (/^https?:\/\//i.test(input)) return input;
+  if (!base) return input;
+  if (!input.startsWith('/')) return `${base}/${input}`;
+  return `${base}${input}`;
+};
+
 export async function apiFetch<T = unknown>(input: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(input, {
+  const response = await fetch(resolveUrl(input), {
+    credentials: init?.credentials ?? 'include',
     headers: {
       'Content-Type': 'application/json',
       ...(init?.headers ?? {})

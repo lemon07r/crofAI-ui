@@ -6,22 +6,6 @@ const {
   description = 'High-performance AI inference with an improved playground, responsive dashboard, and seamless pricing.',
   lang = 'en'
 } = Astro.props;
-
-const themeInit = `
-  (() => {
-    try {
-      const stored = localStorage.getItem('theme');
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const theme = stored ?? (prefersDark ? 'dark' : 'light');
-      const root = document.documentElement;
-      root.classList.remove('light', 'dark');
-      root.classList.add(theme);
-      root.dataset.theme = theme;
-    } catch (error) {
-      console.error('theme init failed', error);
-    }
-  })();
-`;
 ---
 
 <!DOCTYPE html>
@@ -32,7 +16,23 @@ const themeInit = `
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="icon" href="https://files.nahcrof.com/file/crofai-black.png" />
-    <script is:inline>{themeInit}</script>
+    <script is:inline>
+      {`
+        (() => {
+          try {
+            const stored = localStorage.getItem('theme');
+            const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            const theme = stored ?? (prefersDark ? 'dark' : 'light');
+            const root = document.documentElement;
+            root.classList.remove('light', 'dark');
+            root.classList.add(theme);
+            root.dataset.theme = theme;
+          } catch (error) {
+            console.error('theme init failed', error);
+          }
+        })();
+      `}
+    </script>
   </head>
   <body class="min-h-screen bg-[var(--bg)] text-[var(--text)] antialiased">
     <slot />

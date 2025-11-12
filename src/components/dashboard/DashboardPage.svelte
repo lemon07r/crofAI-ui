@@ -6,6 +6,7 @@
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { toast } from 'svelte-sonner';
   import type { Chart } from 'chart.js/auto';
+  import { resolveUrl } from '$lib/utils/api';
 
   interface UsageEntry {
     total_tokens?: number;
@@ -27,13 +28,10 @@
   let chartCanvas: HTMLCanvasElement | null = null;
   let chartModule: ChartModule | null = null;
   let chart: Chart | null = null;
-    ? import('chart.js/auto').Chart
-    : import('chart.js/auto').Chart;
-  let chart: ChartInstance | null = null;
 
   const fetchJSON = async (url: string) => {
     try {
-      const response = await fetch(url, { credentials: 'include' });
+      const response = await fetch(resolveUrl(url), { credentials: 'include' });
       const text = await response.text();
       if (!response.ok) {
         throw new Error(text || response.statusText);
