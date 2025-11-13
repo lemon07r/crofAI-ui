@@ -6,22 +6,16 @@
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { toast } from 'svelte-sonner';
   import type { Chart } from 'chart.js/auto';
-  import { resolveUrl } from '$lib/utils/api';
+  import {
+    request,
+    detectSignedOut,
+    parseCreditsResponse,
+    normalizeUsage,
+    type NormalizedUsageEntry,
+    type NormalizedUsage
+  } from '$lib/utils/backend';
 
   type ChartModule = typeof import('chart.js/auto');
-
-  interface NormalizedUsage {
-    model: string;
-    totalTokens: number;
-    requests: number;
-  }
-
-  interface RequestResult {
-    ok: boolean;
-    status: number;
-    json: unknown;
-    text: string;
-  }
 
   let stats = $state({
     totalRequests: '—',
@@ -30,7 +24,7 @@
   });
 
   let loggedIn = $state(false);
-  let usageData = $state<NormalizedUsage[]>([]);
+  let usageData = $state<NormalizedUsageEntry[]>([]);
   let loadingUsage = $state(true);
   let sessionMessage = $state<string | null>(null);
   let tokenValue = $state<string | null>(null);
@@ -51,185 +45,6 @@
     };
   };
 
-  const request = async (path: string): Promise<RequestResult> => {
-    try {
-      const response = await fetch(resolveUrl(path), { credentials: 'include' });
-      const contentType = response.headers.get('content-type') ?? '';
-      const text = await response.text();
-      let json: unknown = null;
-
-      if (contentType.includes('application/json')) {
-        try {
-          json = JSON.parse(text);
-        } catch (error) {
-          console.warn(`Failed to parse JSON from ${path}`, error);
-        }
-      }
-
-      return {
-        ok: response.ok,
-        status: response.status,
-        json,
-        text
-      };
-    } catch (error) {
-      console.warn(`Network request failed for ${path}`, error);
-      return {
-        ok: false,
-        status: 0,
-        json: null,
-        text: ''
-      };
-    }
-  };
-
-  const detectSignedOut = (value: unknown) => {
-    if (value == null) return true;
-    if (typeof value === 'string') {
-      const snippet = value.trim().toLowerCase();
-      if (!snippet) return true;
-      return snippet === 'no' || snippet.includes('sign in') || snippet.includes('signin');
-    }
-    if (typeof value === 'object') {
-      const payload = value as Record<string, unknown>;
-      const message = payload.message ?? payload.error;
-      return typeof message === 'string' && message.toLowerCase().includes('sign');
-    }
-    return false;
-  };
-
-  const parseCreditsResponse = (payload: unknown) => {
-    if (payload == null || detectSignedOut(payload)) {
-      return { loggedIn: false, display: '—' };
-    }
-
-    if (typeof payload === 'number' && Number.isFinite(payload)) {
-      return { loggedIn: true, display: `$${payload.toFixed(2)}` };
-    }
-
-    if (typeof payload === 'string') {
-      const trimmed = payload.trim();
-      const numeric = Number(trimmed.replace(/[^\d.-]/g, ''));
-      if (Number.isFinite(numeric)) {
-        const formatted = trimmed.startsWith('$') ? trimmed : `$${numeric.toFixed(2)}`;
-        return { loggedIn: true, display: formatted };
-      }
-      return { loggedIn: true, display: trimmed || '—' };
-    }
-
-    if (typeof payload === 'object') {
-      const objectPayload = payload as Record<string, unknown>;
-      const candidate =
-        objectPayload.credits ??
-        objectPayload.available ??
-        objectPayload.balance ??
-        objectPayload.credit_balance ??
-        objectPayload.data ??
-        null;
-
-      if (candidate != null) {
-        if (typeof candidate === 'number' && Number.isFinite(candidate)) {
-          return { loggedIn: true, display: `$${candidate.toFixed(2)}` };
-        }
-        if (typeof candidate === 'string') {
-          const numeric = Number(candidate.replace(/[^\d.-]/g, ''));
-          if (Number.isFinite(numeric)) {
-            return { loggedIn: true, display: `$${numeric.toFixed(2)}` };
-          }
-          return { loggedIn: true, display: candidate };
-        }
-      }
-    }
-
-    return { loggedIn: true, display: '—' };
-  };
-
-  const numberOrZero = (value: unknown) => {
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string') {
-      const numeric = Number(value);
-      if (Number.isFinite(numeric)) return numeric;
-    }
-    return 0;
-  };
-
-  const normalizeUsage = (payload: unknown): NormalizedUsage[] => {
-    if (payload == null || detectSignedOut(payload)) return [];
-
-    if (Array.isArray(payload)) {
-      return payload
-        .map((entry, index) => {
-          if (!entry || typeof entry !== 'object') {
-            return {
-              model: `Entry ${index + 1}`,
-              totalTokens: numberOrZero(entry),
-              requests: 0
-            };
-          }
-          const record = entry as Record<string, unknown>;
-          return {
-            model:
-              (record.model as string) ??
-              (record.name as string) ??
-              (record.id as string) ??
-              `Entry ${index + 1}`,
-            totalTokens: numberOrZero(
-              record.total_tokens ??
-                record.totalTokens ??
-                record.tokens ??
-                record.total ??
-                record.token_usage
-            ),
-            requests: numberOrZero(record.requests ?? record.request_count ?? record.count)
-          };
-        })
-        .filter((entry) => entry.totalTokens > 0 || entry.requests > 0);
-    }
-
-    if (typeof payload === 'object') {
-      const record = payload as Record<string, unknown>;
-
-      if (Array.isArray(record.usage)) {
-        return normalizeUsage(record.usage);
-      }
-
-      if (Array.isArray(record.data)) {
-        return normalizeUsage(record.data);
-      }
-
-      return Object.entries(record)
-        .map(([key, value]) => {
-          if (value && typeof value === 'object') {
-            const usage = value as Record<string, unknown>;
-            return {
-              model: (usage.model as string) ?? (usage.name as string) ?? key,
-              totalTokens: numberOrZero(
-                usage.total_tokens ?? usage.totalTokens ?? usage.tokens ?? usage.total ?? usage.token_usage
-              ),
-              requests: numberOrZero(usage.requests ?? usage.request_count ?? usage.count)
-            };
-          }
-
-          return {
-            model: key,
-            totalTokens: numberOrZero(value),
-            requests: 0
-          };
-        })
-        .filter((entry) => entry.totalTokens > 0 || entry.requests > 0);
-    }
-
-    if (typeof payload === 'string') {
-      try {
-        const parsed = JSON.parse(payload);
-        return normalizeUsage(parsed);
-      } catch {
-        return [];
-      }
-    }
-
-    return [];
-  };
 
   async function loadCredits() {
     const result = await request('/user-api/credits');
@@ -244,6 +59,17 @@
     }
 
     const payload = result.json ?? result.text;
+
+    if (detectSignedOut(payload, { status: result.status })) {
+      loggedIn = false;
+      sessionMessage = 'Sign in to view your dashboard metrics.';
+      stats = { ...stats, credits: '—', totalRequests: '—', usableRequests: '—' };
+      usageData = [];
+      chart?.destroy();
+      chart = null;
+      return;
+    }
+
     const credits = parseCreditsResponse(payload);
     loggedIn = credits.loggedIn;
     stats = { ...stats, credits: credits.display };
@@ -254,6 +80,8 @@
       usageData = [];
       chart?.destroy();
       chart = null;
+    } else {
+      sessionMessage = null;
     }
   }
 
@@ -277,20 +105,38 @@
       return;
     }
 
-    const normalized = normalizeUsage(result.json ?? result.text);
-    usageData = normalized.sort((a, b) => b.totalTokens - a.totalTokens).slice(0, 20);
-    const totalRequests = usageData.reduce((acc, item) => acc + item.requests, 0);
+    const payload = result.json ?? result.text;
+
+    if (detectSignedOut(payload, { status: result.status })) {
+      loggedIn = false;
+      loadingUsage = false;
+      usageData = [];
+      sessionMessage = 'Sign in to view your dashboard metrics.';
+      chart?.destroy();
+      chart = null;
+      return;
+    }
+
+    const normalized: NormalizedUsage = normalizeUsage(payload);
+    const ordered = [...normalized].sort((a, b) => b.totalTokens - a.totalTokens).slice(0, 20);
+    usageData = ordered;
+
+    const totalRequests =
+      normalized.totals?.requests ?? ordered.reduce((acc, item) => acc + item.requests, 0);
 
     stats = {
       ...stats,
-      totalRequests: totalRequests ? totalRequests.toLocaleString() : '—'
+      totalRequests: totalRequests && totalRequests > 0 ? totalRequests.toLocaleString() : '—'
     };
 
-    if (!usageData.length) {
-      sessionMessage = 'No usage recorded yet. Trigger requests to populate this view.';
-    } else {
-      sessionMessage = null;
-    }
+    const hasUsage =
+      ordered.length > 0 ||
+      (normalized.totals?.requests ?? 0) > 0 ||
+      (normalized.totals?.tokens ?? 0) > 0;
+
+    sessionMessage = hasUsage
+      ? null
+      : 'No usage recorded yet. Trigger requests to populate this view.';
 
     loadingUsage = false;
     await updateChart();
@@ -309,6 +155,13 @@
     }
 
     const payload = result.json ?? result.text;
+
+    if (detectSignedOut(payload, { status: result.status })) {
+      loggedIn = false;
+      stats = { ...stats, usableRequests: '—' };
+      sessionMessage = 'Sign in to view your dashboard metrics.';
+      return;
+    }
 
     if (typeof payload === 'string') {
       const trimmed = payload.trim();
@@ -554,7 +407,7 @@
                 </tr>
               </thead>
               <tbody>
-                {#each usageData as entry, index}
+                {#each usageData as entry, index (entry.model)}
                   <tr class={index % 2 === 0 ? 'bg-black/30' : 'bg-black/20'}>
                     <td class="truncate px-4 py-3 text-sm text-white">{entry.model}</td>
                     <td class="px-4 py-3 text-sm text-[var(--text-muted)]">{compactNumber(entry.totalTokens)}</td>

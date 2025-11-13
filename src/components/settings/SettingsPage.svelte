@@ -36,13 +36,13 @@
     }
   };
 
-  let email = '';
-  let username = '';
-  let credits = '—';
-  let autoTopUp = false;
-  let currentPassword = '';
-  let newPassword = '';
-  let confirmPassword = '';
+  let email = $state('');
+  let username = $state('');
+  let credits = $state('—');
+  let autoTopUp = $state(false);
+  let currentPassword = $state('');
+  let newPassword = $state('');
+  let confirmPassword = $state('');
 
   onMount(async () => {
     const [accountData, creditData] = await Promise.all([
@@ -166,13 +166,13 @@
               {username ? `Signed in as ${username}` : 'Update profile details.'}
             </Card.Description>
           </div>
-          <Button variant="outline" on:click={updateEmail}>Save email</Button>
+          <Button variant="outline" onclick={updateEmail}>Save email</Button>
         </div>
       </Card.Header>
       <Card.Content class="space-y-6">
         <div class="space-y-2">
-          <label class="text-sm text-[var(--text-muted)]">Billing email</label>
-          <Input bind:value={email} placeholder="Enter your billing email" type="email" />
+          <label class="text-sm text-[var(--text-muted)]" for="billing-email">Billing email</label>
+          <Input id="billing-email" bind:value={email} placeholder="Enter your billing email" type="email" />
           <p class="text-xs text-[var(--text-muted)]">We use this email for invoices and credit alerts.</p>
         </div>
 
@@ -182,19 +182,29 @@
           <h3 class="text-sm font-semibold uppercase tracking-wide text-white">Change password</h3>
           <div class="grid gap-4 md:grid-cols-2">
             <div class="space-y-2">
-              <label class="text-sm text-[var(--text-muted)]">Current password</label>
-              <Input type="password" bind:value={currentPassword} placeholder="Current password" />
+              <label class="text-sm text-[var(--text-muted)]" for="current-password">Current password</label>
+              <Input
+                id="current-password"
+                type="password"
+                bind:value={currentPassword}
+                placeholder="Current password"
+              />
             </div>
             <div class="space-y-2">
-              <label class="text-sm text-[var(--text-muted)]">New password</label>
-              <Input type="password" bind:value={newPassword} placeholder="New password" />
+              <label class="text-sm text-[var(--text-muted)]" for="new-password">New password</label>
+              <Input id="new-password" type="password" bind:value={newPassword} placeholder="New password" />
             </div>
             <div class="space-y-2 md:col-span-2">
-              <label class="text-sm text-[var(--text-muted)]">Confirm new password</label>
-              <Input type="password" bind:value={confirmPassword} placeholder="Confirm new password" />
+              <label class="text-sm text-[var(--text-muted)]" for="confirm-password">Confirm new password</label>
+              <Input
+                id="confirm-password"
+                type="password"
+                bind:value={confirmPassword}
+                placeholder="Confirm new password"
+              />
             </div>
           </div>
-          <Button on:click={updatePassword} class="md:self-start">Update password</Button>
+          <Button onclick={updatePassword} class="md:self-start">Update password</Button>
         </div>
       </Card.Content>
     </Card.Root>
@@ -210,7 +220,7 @@
         <div class="rounded-xl border border-white/10 bg-black/60 p-6 text-center">
           <p class="text-sm uppercase tracking-wide text-[var(--text-muted)]">Available credits</p>
           <p class="mt-2 text-3xl font-semibold text-white">{credits}</p>
-          <Button class="mt-4" on:click={addCredits}>Add credits</Button>
+          <Button class="mt-4" onclick={addCredits}>Add credits</Button>
         </div>
 
         <div class="rounded-xl border border-white/10 bg-black/30 p-4">
@@ -221,12 +231,15 @@
                 Automatically add $10 when your balance is low. Requires a default payment method.
               </p>
             </div>
-            <Switch bind:checked={autoTopUp} on:checkedChange={(event) => toggleAutoTopUp(event.detail as boolean)} />
+            <Switch
+              bind:checked={autoTopUp}
+              oncheckedChange={(event) => toggleAutoTopUp(event.detail as boolean)}
+            />
           </div>
         </div>
 
         <div class="flex flex-wrap gap-3">
-          <Button variant="outline" on:click={manageBilling}>Manage billing</Button>
+          <Button variant="outline" onclick={manageBilling}>Manage billing</Button>
         </div>
 
         <Separator class="bg-white/10" />
@@ -236,7 +249,7 @@
           <p class="text-xs text-[var(--text-muted)]">
             This action is irreversible. Deleting your account permanently removes your API keys and usage history.
           </p>
-          <Button variant="destructive" on:click={deleteAccount} class="w-full md:w-auto">
+          <Button variant="destructive" onclick={deleteAccount} class="w-full md:w-auto">
             Delete account
           </Button>
         </div>

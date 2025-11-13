@@ -7,12 +7,12 @@
   import DOMPurify from 'dompurify';
   import { parseSSE } from '$lib/utils/sse';
   import { resolveUrl } from '$lib/utils/api';
+  import { request, parseModels, detectSignedOut } from '$lib/utils/backend';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
   import * as Select from '$lib/components/ui/select/index.js';
   import { Slider } from '$lib/components/ui/slider/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
-  import * as Resizable from '$lib/components/ui/resizable/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { Input } from '$lib/components/ui/input/index.js';
   import { Label } from '$lib/components/ui/label/index.js';
@@ -28,7 +28,7 @@
 
   interface ModelInfo {
     id: string;
-    context_length?: number;
+    context_length?: number | string;
     quantization?: string;
   }
 
@@ -76,6 +76,19 @@
   let isHistoryOpen = false;
   let modelsError: string | null = null;
   let responseError: string | null = null;
+  type PlaygroundMode = 'complete' | 'insert' | 'edit';
+  let mode: PlaygroundMode = 'complete';
+
+  const modeButtonClasses = (value: PlaygroundMode, disabled = false) => {
+    const base =
+      value === mode
+        ? 'border-white/40 bg-white/10 text-white shadow-[0_0_20px_rgba(148,163,184,0.35)]'
+        : 'border-white/10 text-[var(--text-muted)] hover:border-white/25 hover:text-white';
+    const disabledStyles = disabled
+      ? 'cursor-not-allowed opacity-50 hover:border-white/10 hover:text-[var(--text-muted)]'
+      : '';
+    return `h-10 rounded-full border text-sm font-medium transition ${base} ${disabledStyles}`;
+  };
 
   const parseMaxTokens = () => {
     const parsed = parseInt(maxTokensInput, 10);
@@ -159,31 +172,103 @@
   async function loadModels() {
     modelsError = null;
     try {
-      const res = await fetch(resolveUrl('/v2/models'), { credentials: 'include' });
-      if (!res.ok) throw new Error('Unable to load models');
-      const payload = await res.json();
-      const list: any[] = Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload?.models)
-          ? payload.models
-          : [];
+      const result = await request('/v2/models');
+      if (!result.ok) {
+        throw new Error(result.text || 'Unable to load models');
+      }
 
-      models = list
-        .map((model) => ({
-          id: model?.id ?? model?.name ?? 'unknown-model',
-          context_length: model?.context_length ?? model?.contextLength,
-          quantization: model?.quantization ?? model?.q
-        }))
-        .filter((model) => typeof model.id === 'string' && model.id.length > 0)
-        .sort((a, b) => a.id.localeCompare(b.id));
+      const payload = result.json ?? result.text;
 
-      if (!models.length) {
-        modelsError = 'No models available. Check your account or try again later.';
+      if (detectSignedOut(payload, { status: result.status })) {
+        models = [];
+        modelsError = 'Sign in to view available models.';
+        selectedModel = '';
+        return;
+      }
+
+      const parsed = parseModels(payload);
+
+      const rawRecords: Record<string, Record<string, unknown>> = {};
+
+      const registerRaw = (id: unknown, source: unknown) => {
+        if (typeof id !== 'string' || !id.trim()) return;
+        if (!source || typeof source !== 'object') return;
+        if (!(id.trim() in rawRecords)) {
+          rawRecords[id.trim()] = source as Record<string, unknown>;
+        }
+      };
+
+      const traverse = (input: unknown) => {
+        if (Array.isArray(input)) {
+          for (const item of input) {
+            if (item && typeof item === 'object') {
+              const record = item as Record<string, unknown>;
+              registerRaw(record.id ?? record.name, record);
+              traverse(record);
+            }
+          }
+          return;
+        }
+
+        if (input && typeof input === 'object') {
+          const obj = input as Record<string, unknown>;
+          registerRaw(obj.id ?? obj.name, obj);
+
+          for (const [key, value] of Object.entries(obj)) {
+            if (key === 'totals' || key === 'summary' || key === 'meta') continue;
+            if (Array.isArray(value) || (value && typeof value === 'object')) {
+              traverse(value);
+            }
+          }
+        }
+      };
+
+      traverse(payload);
+
+      const normalizeContext = (ctx: unknown): number | string | undefined => {
+        if (ctx == null) return undefined;
+        if (typeof ctx === 'number' && Number.isFinite(ctx)) return ctx;
+        if (typeof ctx === 'string' && ctx.trim()) {
+          const numeric = Number(ctx);
+          return Number.isFinite(numeric) ? numeric : ctx.trim();
+        }
+        return undefined;
+      };
+
+      const enriched = parsed.map((model) => {
+        const raw = rawRecords[model.id] ?? {};
+        const ctxSource =
+          normalizeContext(
+            model.context_length ?? raw.context_length ?? raw.context ?? raw.ctx ?? raw.contextLength
+          );
+
+        const quantization =
+          model.quantization ??
+          (typeof raw.quantization === 'string' && raw.quantization.trim() ? raw.quantization.trim() : undefined);
+
+        return {
+          id: model.id,
+          context_length: ctxSource,
+          quantization
+        } satisfies ModelInfo;
+      });
+
+      models = enriched;
+
+      if (!enriched.length) {
+        modelsError = 'No models available for your workspace yet.';
+        selectedModel = '';
+        return;
+      }
+
+      if (!selectedModel || !enriched.some((model) => model.id === selectedModel)) {
+        selectedModel = enriched[0].id;
       }
     } catch (error) {
       console.warn('Failed to load models', error);
       models = [];
       modelsError = 'Unable to load models. Please refresh or try again later.';
+      selectedModel = '';
     } finally {
       if (!selectedModel && models.length > 0) {
         selectedModel = models[0].id;
@@ -439,7 +524,13 @@
 
 </script>
 
-<section class="playground-shell mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-10 lg:px-6">
+<section class="playground-shell relative mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-10 lg:px-6">
+  <div aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden">
+    <div class="absolute -top-32 left-1/2 h-[420px] w-[420px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.35),transparent_70%)] blur-3xl"></div>
+    <div class="absolute bottom-0 right-0 h-[360px] w-[360px] translate-y-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(94,234,212,0.28),transparent_70%)] blur-3xl"></div>
+  </div>
+
+  <div class="relative flex flex-col gap-8">
   <div class="space-y-4">
     <span class="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.24em] text-white/60">
       <Sparkles class="h-3.5 w-3.5" /> Playground
@@ -454,91 +545,155 @@
     </div>
   </div>
 
-  <Card.Root class="border border-white/10 bg-[var(--surface)]/95 shadow-[0_20px_50px_rgba(15,23,42,0.35)] backdrop-blur-sm">
-    <Card.Content class="flex flex-col gap-6 p-6">
-      <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div class="space-y-1">
-          <p class="text-xs font-semibold uppercase tracking-[0.35em] text-[var(--text-muted)]">Actions</p>
-          <p class="text-sm text-[var(--text-muted)]">Cmd/Ctrl + Enter submits instantly. Streaming stops when you tap stop.</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
+  <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,360px)]">
+    <Card.Root class="rounded-3xl border border-white/10 bg-[var(--surface)]/95 shadow-[0_25px_80px_rgba(15,23,42,0.35)] backdrop-blur-sm">
+      <Card.Header class="border-b border-white/10 px-6 py-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <Card.Title class="text-lg text-white">Compose prompt</Card.Title>
+            <Card.Description class="text-sm text-[var(--text-muted)]">
+              Switch between user prompt and system guidance.
+            </Card.Description>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
           {#if isLoading}
             <Button variant="outline" size="sm" onclick={stopGeneration}>
-              <Square class="h-4 w-4" />
-              Stop
-            </Button>
-          {/if}
-          <Button variant="ghost" size="sm" onclick={resetPlayground}>
-            <RotateCcw class="h-4 w-4" />
-            Reset
-          </Button>
-          <Sheet.Root bind:open={isHistoryOpen}>
-            <Sheet.Trigger asChild>
-              <Button variant="outline" size="sm" type="button">
-                <HistoryIcon class="h-4 w-4" />
-                History
+                <Square class="h-4 w-4" />
+                Stop
               </Button>
-            </Sheet.Trigger>
-            <Sheet.Content side="right" class="gap-6 border-l border-white/10 bg-[var(--surface)]/95 p-6 text-white sm:max-w-lg">
-              <Sheet.Header class="space-y-2 p-0">
-                <Sheet.Title class="text-xl font-semibold">Recent runs</Sheet.Title>
-                <Sheet.Description class="text-sm text-[var(--text-muted)]">Revisit up to twelve of your latest generations.</Sheet.Description>
-              </Sheet.Header>
-              <div class="flex max-h-[60vh] flex-col gap-4 overflow-y-auto pr-1">
-                {#if history.length === 0}
-                  <p class="text-sm text-[var(--text-muted)]">No runs yet. Generate a response to populate history.</p>
-                {:else}
-                  {#each history as entry (entry.id)}
-                    <div class="rounded-xl border border-white/10 bg-black/30 p-4">
-                      <div class="flex items-start justify-between gap-3">
-                        <div>
-                          <p class="text-sm font-semibold text-white">{entry.model}</p>
-                          <p class="text-xs text-[var(--text-muted)]">{formatTimestamp(entry.createdAt)}</p>
-                        </div>
-                        <Button variant="ghost" size="sm" onclick={() => loadHistoryEntry(entry)}>
-                          Load
-                        </Button>
-                      </div>
-                      <div class="mt-3 space-y-2 text-xs text-[var(--text-muted)]">
-                        <div class="rounded-lg bg-white/5 p-3">
-                          <p class="font-medium text-white/70">Prompt</p>
-                          <p class="mt-1 whitespace-pre-wrap">{truncate(entry.prompt)}</p>
-                        </div>
-                        {#if entry.systemPrompt}
-                          <div class="rounded-lg bg-white/5 p-3">
-                            <p class="font-medium text-white/70">Instructions</p>
-                            <p class="mt-1 whitespace-pre-wrap">{truncate(entry.systemPrompt, 180)}</p>
-                          </div>
-                        {/if}
-                        {#if entry.response}
-                          <div class="rounded-lg bg-white/5 p-3">
-                            <p class="font-medium text-white/70">Response</p>
-                            <p class="mt-1 line-clamp-4 whitespace-pre-wrap">{truncate(entry.response, 320)}</p>
-                          </div>
-                        {/if}
-                      </div>
-                    </div>
-                  {/each}
-                {/if}
-              </div>
-              <Sheet.Footer class="flex flex-row items-center justify-between p-0 pt-2">
-                <p class="text-xs text-[var(--text-muted)]">Stored locally in your browser.</p>
-                <Button variant="ghost" size="sm" onclick={clearHistoryRecords} disabled={history.length === 0}>
-                  Clear history
+            {/if}
+          <Button variant="ghost" size="sm" onclick={resetPlayground}>
+              <RotateCcw class="h-4 w-4" />
+              Reset
+            </Button>
+            <Sheet.Root bind:open={isHistoryOpen}>
+              <Sheet.Trigger asChild>
+                <Button variant="outline" size="sm" type="button">
+                  <HistoryIcon class="h-4 w-4" />
+                  History
                 </Button>
-              </Sheet.Footer>
-            </Sheet.Content>
-          </Sheet.Root>
-          <Button size="sm" onclick={sendPrompt} disabled={isLoading}>
+              </Sheet.Trigger>
+              <Sheet.Content side="right" class="gap-6 border-l border-white/10 bg-[var(--surface)]/95 p-6 text-white sm:max-w-lg">
+                <Sheet.Header class="space-y-2 p-0">
+                  <Sheet.Title class="text-xl font-semibold">Recent runs</Sheet.Title>
+                  <Sheet.Description class="text-sm text-[var(--text-muted)]">Revisit up to twelve of your latest generations.</Sheet.Description>
+                </Sheet.Header>
+                <div class="flex max-h-[60vh] flex-col gap-4 overflow-y-auto pr-1">
+                  {#if history.length === 0}
+                    <p class="text-sm text-[var(--text-muted)]">No runs yet. Generate a response to populate history.</p>
+                  {:else}
+                    {#each history as entry (entry.id)}
+                      <div class="rounded-xl border border-white/10 bg-black/30 p-4">
+                        <div class="flex items-start justify-between gap-3">
+                          <div>
+                            <p class="text-sm font-semibold text-white">{entry.model}</p>
+                            <p class="text-xs text-[var(--text-muted)]">{formatTimestamp(entry.createdAt)}</p>
+                          </div>
+                        <Button variant="ghost" size="sm" onclick={() => loadHistoryEntry(entry)}>
+                            Load
+                          </Button>
+                        </div>
+                        <div class="mt-3 space-y-2 text-xs text-[var(--text-muted)]">
+                          <div class="rounded-lg bg-white/5 p-3">
+                            <p class="font-medium text-white/70">Prompt</p>
+                            <p class="mt-1 whitespace-pre-wrap">{truncate(entry.prompt)}</p>
+                          </div>
+                          {#if entry.systemPrompt}
+                            <div class="rounded-lg bg-white/5 p-3">
+                              <p class="font-medium text-white/70">Instructions</p>
+                              <p class="mt-1 whitespace-pre-wrap">{truncate(entry.systemPrompt, 180)}</p>
+                            </div>
+                          {/if}
+                          {#if entry.response}
+                            <div class="rounded-lg bg-white/5 p-3">
+                              <p class="font-medium text-white/70">Response</p>
+                              <p class="mt-1 line-clamp-4 whitespace-pre-wrap">{truncate(entry.response, 320)}</p>
+                            </div>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  {/if}
+                </div>
+                <Sheet.Footer class="flex flex-row items-center justify-between p-0 pt-2">
+                  <p class="text-xs text-[var(--text-muted)]">Stored locally in your browser.</p>
+                <Button variant="ghost" size="sm" onclick={clearHistoryRecords} disabled={history.length === 0}>
+                    Clear history
+                  </Button>
+                </Sheet.Footer>
+              </Sheet.Content>
+            </Sheet.Root>
+          </div>
+        </div>
+      </Card.Header>
+      <Card.Content class="space-y-6 px-6 py-5">
+        <Tabs.Root bind:value={activeTab} class="flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <Tabs.List class="grid grid-cols-2 gap-2 rounded-full border border-white/10 bg-black/30 p-1">
+              <Tabs.Trigger value="prompt">Prompt</Tabs.Trigger>
+              <Tabs.Trigger value="instructions">Instructions</Tabs.Trigger>
+            </Tabs.List>
+            <span class="rounded-full border border-white/10 px-3 py-1 text-xs text-[var(--text-muted)]">Cmd/Ctrl + Enter</span>
+          </div>
+          <Tabs.Content value="prompt" class="flex-1">
+            <Textarea
+              class="mt-3 h-full min-h-[260px] resize-none rounded-2xl border border-white/20 bg-white/95 p-4 text-sm text-[var(--text)] shadow-inner dark:border-white/10 dark:bg-black/35"
+              placeholder="Describe your task or paste the prompt you want to evaluate."
+              bind:value={prompt}
+            />
+          </Tabs.Content>
+          <Tabs.Content value="instructions" class="flex-1">
+            <Textarea
+              class="mt-3 h-full min-h-[220px] resize-none rounded-2xl border border-white/20 bg-white/95 p-4 text-sm text-[var(--text)] shadow-inner dark:border-white/10 dark:bg-black/35"
+              placeholder="Optional system instructions. Explain tone, constraints, or role guidance."
+              bind:value={systemPrompt}
+            />
+          </Tabs.Content>
+        </Tabs.Root>
+
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="text-xs text-[var(--text-muted)]">
+            Streaming output appears in the panel below. History stores the twelve most recent runs locally.
+          </p>
+          <Button size="sm" onclick={sendPrompt} disabled={isLoading || !selectedModel}>
             <Send class="h-4 w-4" />
             {isLoading ? 'Streaming' : 'Generate'}
           </Button>
         </div>
-      </div>
+      </Card.Content>
+    </Card.Root>
 
-      <Separator class="bg-white/10" />
+    <Card.Root class="rounded-3xl border border-white/10 bg-[var(--surface)]/95 shadow-[0_25px_80px_rgba(15,23,42,0.35)] backdrop-blur-sm">
+      <Card.Header class="border-b border-white/10 px-6 py-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <Card.Title class="text-lg text-white">Parameters</Card.Title>
+            <Card.Description class="text-sm text-[var(--text-muted)]">
+              Adjust model selection and sampling controls.
+            </Card.Description>
+          </div>
+          <span class="rounded-full border border-white/10 px-3 py-1 text-xs text-[var(--text-muted)]">
+            {models.length ? `${models.length} models` : 'Loading models…'}
+          </span>
+        </div>
+      </Card.Header>
+      <Card.Content class="space-y-6 px-6 py-5">
+        <div class="space-y-2">
+          <Label class="text-xs uppercase tracking-[0.32em] text-[var(--text-muted)]">Mode</Label>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" class={modeButtonClasses('complete')} onclick={() => (mode = 'complete')}>
+              Complete
+            </button>
+            <button type="button" class={modeButtonClasses('insert', true)} disabled aria-disabled="true">
+              Insert
+            </button>
+            <button type="button" class={modeButtonClasses('edit', true)} disabled aria-disabled="true">
+              Edit
+            </button>
+          </div>
+          <p class="text-xs text-[var(--text-muted)]">Insert and edit interfaces are in development.</p>
+        </div>
 
-      <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
         <div class="space-y-2">
           <Label class="text-xs uppercase tracking-[0.32em] text-[var(--text-muted)]">Model</Label>
           <Select.Root type="single" bind:value={selectedModel}>
@@ -547,7 +702,9 @@
               <Select.Group>
                 <Select.Label>Available models</Select.Label>
                 {#if models.length === 0}
-                  <div class="p-3 text-sm text-[var(--text-muted)]">Loading models…</div>
+                  <div class="p-3 text-sm text-[var(--text-muted)]">
+                    {modelsError ?? 'Loading models…'}
+                  </div>
                 {:else}
                   {#each models as model (model.id)}
                     <Select.Item value={model.id} label={model.id}>
@@ -555,7 +712,17 @@
                         <span class="font-medium">{model.id}</span>
                         {#if model.quantization || model.context_length}
                           <span class="text-xs text-[var(--text-muted)]">
-                            {(model.quantization ?? 'fp16')} • ctx {(model.context_length ?? '—')}
+                            {#if model.quantization}
+                              {model.quantization}
+                              {#if model.context_length}
+                                <span aria-hidden="true" class="px-1">•</span>
+                              {/if}
+                            {/if}
+                            {#if model.context_length}
+                              ctx {typeof model.context_length === 'number'
+                                ? model.context_length.toLocaleString()
+                                : model.context_length}
+                            {/if}
                           </span>
                         {/if}
                       </div>
@@ -603,104 +770,79 @@
             Leave blank to let the model decide. Values above the context window will be clamped.
           </p>
         </div>
+
+        <Separator class="bg-white/10" />
+
+        <div class="rounded-2xl border border-white/10 bg-black/30 p-4 text-xs text-[var(--text-muted)]">
+          <p class="font-medium text-white/80">Session tips</p>
+          <p class="mt-2 flex items-center gap-2 text-sm text-white/80">
+            <HistoryIcon class="h-4 w-4 text-white/60" />
+            {history.length
+              ? `${history.length} recent ${history.length === 1 ? 'run' : 'runs'} stored locally`
+              : 'History updates after your first successful run'}
+          </p>
+          <p class="mt-2">
+            Keep this tab open to stream responses in real time. Your settings persist while this page remains open.
+          </p>
+        </div>
+      </Card.Content>
+    </Card.Root>
+  </div>
+
+  <Card.Root class="rounded-3xl border border-white/10 bg-[var(--surface)]/95 shadow-[0_25px_80px_rgba(15,23,42,0.35)] backdrop-blur-sm">
+    <Card.Header class="border-b border-white/10 px-6 py-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Card.Title class="text-lg text-white">Response</Card.Title>
+          <Card.Description class="text-sm text-[var(--text-muted)]">Markdown is sanitized and formatted as it streams.</Card.Description>
+        </div>
+        <div class="flex items-center gap-2">
+          {#if tokensPerSecond}
+            <span class="rounded-full border border-white/10 px-3 py-1 text-xs text-[var(--text-muted)]">{tokensPerSecond.toFixed(1)} tokens/s</span>
+          {/if}
+          <Button variant="outline" size="icon" class="h-9 w-9" onclick={copyResponse} disabled={!responseText.trim()}>
+            <Copy class="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+    </Card.Header>
+    <Card.Content class="relative px-6 py-6">
+      {#if responseError}
+        <div class="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/15 px-4 py-3 text-sm text-rose-100">
+          {responseError}
+        </div>
+      {/if}
+      <div class="h-full min-h-[320px] overflow-y-auto rounded-2xl border border-white/20 bg-white/95 p-5 text-[var(--text)] shadow-inner dark:border-white/10 dark:bg-black/40">
+        {#if reasoningText}
+          <details class="mb-4 rounded-xl border border-white/10 bg-white/5 p-4 text-sm text-[var(--text-muted)]" open>
+            <summary class="cursor-pointer text-xs font-semibold uppercase tracking-[0.28em] text-white">Reasoning trace</summary>
+            <pre class="mt-3 whitespace-pre-wrap text-xs">{reasoningText}</pre>
+          </details>
+        {/if}
+        {#if responseText}
+          <article
+            class="flex flex-col gap-3 text-sm leading-relaxed text-white"
+            class:opacity-60={isLoading}
+            oncopy={() => toast.success('Copied from response')}
+            {@attach renderMarkdown(responseText)}
+          ></article>
+        {:else if isLoading}
+          <div class="flex flex-col gap-3">
+            <Skeleton class="h-5 w-2/5" />
+            <Skeleton class="h-4 w-full" />
+            <Skeleton class="h-4 w-3/4" />
+            <Skeleton class="h-4 w-2/3" />
+            <Skeleton class="h-4 w-1/2" />
+          </div>
+        {:else}
+          <div class="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-[var(--text-muted)]">
+            <p>Run a prompt to see streamed output, or load a previous run from history.</p>
+          </div>
+        {/if}
       </div>
     </Card.Content>
   </Card.Root>
-
-  <Resizable.PaneGroup direction="horizontal" class="rounded-3xl border border-white/10 bg-[var(--surface)]/90 shadow-[0_25px_80px_rgba(15,23,42,0.35)] backdrop-blur-sm">
-    <Resizable.Pane defaultSize={48} minSize={32} class="flex flex-col overflow-hidden">
-      <Card.Root class="h-full border-none bg-transparent">
-        <Card.Header class="px-6 pt-6">
-          <div class="flex items-center justify-between">
-            <div>
-              <Card.Title class="text-lg text-white">Compose</Card.Title>
-              <Card.Description class="text-[var(--text-muted)]">Switch between user prompt and system instructions.</Card.Description>
-            </div>
-            <span class="rounded-full border border-white/10 px-3 py-1 text-xs text-[var(--text-muted)]">Cmd/Ctrl + Enter</span>
-          </div>
-        </Card.Header>
-        <Card.Content class="flex h-full flex-col gap-4 px-6 pb-6">
-          <Tabs.Root bind:value={activeTab} class="flex h-full flex-col">
-          <Tabs.List class="grid grid-cols-2 gap-2 rounded-lg bg-white/80 p-1 shadow-inner dark:bg-black/30">
-              <Tabs.Trigger value="prompt">Prompt</Tabs.Trigger>
-              <Tabs.Trigger value="instructions">Instructions</Tabs.Trigger>
-            </Tabs.List>
-            <Tabs.Content value="prompt" class="flex-1">
-              <Textarea
-                class="mt-3 h-full min-h-[260px] resize-none rounded-2xl border border-white/20 bg-white/90 p-4 text-sm text-[var(--text)] dark:border-white/10 dark:bg-black/35"
-                placeholder="Describe your task or paste the prompt you want to evaluate."
-                bind:value={prompt}
-              />
-            </Tabs.Content>
-            <Tabs.Content value="instructions" class="flex-1">
-              <Textarea
-                class="mt-3 h-full min-h-[220px] resize-none rounded-2xl border border-white/20 bg-white/90 p-4 text-sm text-[var(--text)] dark:border-white/10 dark:bg-black/35"
-                placeholder="Optional system instructions. Explain tone, constraints, or role guidance."
-                bind:value={systemPrompt}
-              />
-            </Tabs.Content>
-          </Tabs.Root>
-        </Card.Content>
-      </Card.Root>
-    </Resizable.Pane>
-
-    <Resizable.Handle withHandle class="mx-1" />
-
-    <Resizable.Pane defaultSize={52} minSize={35} class="flex flex-col overflow-hidden">
-      <Card.Root class="h-full border-none bg-transparent">
-        <Card.Header class="flex flex-wrap items-center justify-between gap-3 px-6 pt-6">
-          <div>
-            <Card.Title class="text-lg text-white">Response</Card.Title>
-            <Card.Description class="text-[var(--text-muted)]">Markdown is sanitized and formatted as it streams.</Card.Description>
-          </div>
-          <div class="flex items-center gap-3">
-            {#if tokensPerSecond}
-              <span class="rounded-full border border-white/10 px-3 py-1 text-xs text-[var(--text-muted)]">{tokensPerSecond.toFixed(1)} tokens/s</span>
-            {/if}
-            <Button variant="outline" size="icon" class="h-9 w-9" onclick={copyResponse} disabled={!responseText.trim()}>
-              <Copy class="h-4 w-4" />
-            </Button>
-          </div>
-        </Card.Header>
-        <Card.Content class="relative flex-1 overflow-hidden px-6 pb-6">
-          {#if responseError}
-            <div class="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/15 px-4 py-3 text-sm text-rose-100">
-              {responseError}
-            </div>
-          {/if}
-          <div class="h-full overflow-y-auto rounded-2xl border border-white/20 bg-white/95 p-5 text-[var(--text)] shadow-inner dark:border-white/10 dark:bg-black/40">
-            {#if reasoningText}
-              <details class="mb-4 rounded-xl border border-white/10 bg-white/5 p-4 text-sm text-[var(--text-muted)]" open>
-                <summary class="cursor-pointer text-xs font-semibold uppercase tracking-[0.28em] text-white">Reasoning trace</summary>
-                <pre class="mt-3 whitespace-pre-wrap text-xs">{reasoningText}</pre>
-              </details>
-            {/if}
-
-            {#if responseText}
-              <article
-                class="flex flex-col gap-3 text-sm leading-relaxed text-white"
-                class:opacity-60={isLoading}
-                oncopy={() => toast.success('Copied from response')}
-                {@attach renderMarkdown(responseText)}
-              ></article>
-            {:else if isLoading}
-              <div class="flex flex-col gap-3">
-                <Skeleton class="h-5 w-2/5" />
-                <Skeleton class="h-4 w-full" />
-                <Skeleton class="h-4 w-3/4" />
-                <Skeleton class="h-4 w-2/3" />
-                <Skeleton class="h-4 w-1/2" />
-              </div>
-            {:else}
-              <div class="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-[var(--text-muted)]">
-                <p>Run a prompt to see streamed output, or load a previous run from history.</p>
-              </div>
-            {/if}
-          </div>
-        </Card.Content>
-      </Card.Root>
-    </Resizable.Pane>
-  </Resizable.PaneGroup>
+</div>
 </section>
 
 <style>

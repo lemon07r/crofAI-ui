@@ -2,6 +2,8 @@
   import { onDestroy, onMount } from 'svelte';
   import { Switch } from '$lib/components/ui/switch/index.js';
 
+  type ToggleDetail = boolean | { checked?: boolean };
+
   let mounted = false;
   let mediaQuery: MediaQueryList | undefined;
   let hasExplicitPreference = false;
@@ -43,10 +45,13 @@
     applyAndPersist(isDark ? 'dark' : 'light');
   };
 
-  const handleToggle = (event: CustomEvent<boolean>) => {
+  const resolveDetail = (detail: ToggleDetail) =>
+    typeof detail === 'boolean' ? detail : Boolean(detail?.checked);
+
+  const handleToggle = (event: CustomEvent<ToggleDetail>) => {
     if (!mounted) return;
     hasExplicitPreference = true;
-    isDark = event.detail;
+    isDark = resolveDetail(event.detail);
     applyAndPersist(isDark ? 'dark' : 'light');
   };
 

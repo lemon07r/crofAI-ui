@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { resolveUrl } from '$lib/utils/api';
+  import { request, parseCreditsResponse } from '$lib/utils/backend';
 
   const props = $props<{ redirectTo?: string }>();
   const redirectTo = $derived.by(() => props.redirectTo ?? '/dashboard');
@@ -9,50 +9,23 @@
   let shouldRedirect = $state(false);
   let errorMessage = $state('');
 
-  const safeParseJson = async (response: Response) => {
-    const contentType = response.headers.get('content-type');
-    if (contentType && contentType.includes('application/json')) {
-      try {
-        return await response.json();
-      } catch (error) {
-        console.warn('Failed to parse JSON response', error);
-      }
-    }
-
-    try {
-      const text = await response.text();
-      return text ? JSON.parse(text) : null;
-    } catch (error) {
-      console.warn('Response was not valid JSON', error);
-      return null;
-    }
-  };
-
   onMount(async () => {
     try {
-      const response = await fetch(resolveUrl('/user-api/credits'), {
-        credentials: 'include',
-        headers: { Accept: 'application/json' }
-      });
-
-      if (!response.ok) {
+      const result = await request('/user-api/credits');
+      if (!result.ok) {
         attemptComplete = true;
         return;
       }
 
-      const payload = await safeParseJson(response);
-      if (!payload || typeof payload !== 'object') {
+      const payload = result.json ?? result.text;
+      const credits = parseCreditsResponse(payload);
+
+      if (!credits.loggedIn) {
         attemptComplete = true;
         return;
       }
 
-      const creditKeys = ['credits', 'availableCredits', 'balance', 'credit_balance'];
-      const hasCredits = creditKeys.some((key) => {
-        const value = payload[key];
-        return typeof value === 'number' && Number.isFinite(value) && value > 0;
-      });
-
-      if (hasCredits) {
+      if (credits.amount != null && credits.amount > 0) {
         shouldRedirect = true;
         window.location.href = redirectTo;
       }

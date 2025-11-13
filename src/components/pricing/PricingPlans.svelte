@@ -5,8 +5,14 @@
   import { toast } from 'svelte-sonner';
   import { resolveUrl } from '$lib/utils/api';
   import Copy from '@lucide/svelte/icons/copy';
-
-  type PlanId = 'free' | 'hobby' | 'pro';
+  import {
+    request,
+    detectSignedOut,
+    parseModels,
+    toPlanId,
+    type ParsedModel,
+    type PlanId
+  } from '$lib/utils/backend';
 
   interface PlanCard {
     id: PlanId;
@@ -16,7 +22,7 @@
     bullets: string[];
   }
 
-  interface ModelRow {
+  type ModelRow = {
     id: string;
     quantization?: string;
     context?: number | string;
@@ -24,7 +30,7 @@
     promptPrice?: string;
     completionPrice?: string;
     speed?: number;
-  }
+  };
 
   const planCards: PlanCard[] = [
     {
@@ -76,64 +82,144 @@
     await Promise.all([loadPlan(), loadModels()]);
   });
 
-  const request = async (path: string) => {
-    try {
-      const response = await fetch(resolveUrl(path), { credentials: 'include' });
-      const contentType = response.headers.get('content-type') ?? '';
-      const text = await response.text();
-      let json: unknown = null;
-
-      if (contentType.includes('application/json')) {
-        try {
-          json = JSON.parse(text);
-        } catch (error) {
-          console.warn(`Failed to parse ${path} response`, error);
-        }
-      }
-
-      return { ok: response.ok, json, text };
-    } catch (error) {
-      console.warn(`Request failed for ${path}`, error);
-      return { ok: false, json: null, text: '' };
-    }
-  };
-
-  const detectSignedOut = (value: unknown) => {
-    if (value == null) return true;
-    if (typeof value === 'string') {
-      const snippet = value.trim().toLowerCase();
-      if (!snippet) return true;
-      return snippet === 'no' || snippet.includes('sign in') || snippet.includes('signin');
-    }
-    if (typeof value === 'object') {
-      const payload = value as Record<string, unknown>;
-      const message = payload.message ?? payload.error;
-      if (typeof message === 'string') {
-        return message.toLowerCase().includes('sign');
-      }
-    }
-    return false;
-  };
-
-  const toPlanId = (value: string): PlanId => {
-    const normalized = value.trim().toLowerCase();
-    if (normalized === 'hobby' || normalized === 'pro') return normalized;
-    return 'free';
-  };
-
   const formatPrice = (value: unknown) => {
-    if (value == null) return null;
+    if (value == null) return undefined;
     const numeric = Number(value);
     if (Number.isFinite(numeric)) {
       if (numeric === 0) return 'Free';
       if (numeric < 0.0001) return `$${numeric.toExponential(2)}`;
       return `$${numeric.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')}`;
     }
-    const text = String(value);
-    if (!text) return null;
+    const text = String(value).trim();
+    if (!text) return undefined;
     if (text.toLowerCase() === 'free') return 'Free';
     return text.startsWith('$') ? text : `$${text}`;
   };
+  async function loadModels() {
+    loadingModels = true;
+    modelsError = null;
+    try {
+      const result = await request('/v2/models');
+      if (!result.ok) {
+        throw new Error(result.text || 'Unable to load models');
+      }
+
+      const payload = result.json ?? result.text;
+
+      if (detectSignedOut(payload, { status: result.status })) {
+        loggedIn = false;
+        models = [];
+        modelsError = 'Sign in to view available models for your plan.';
+        return;
+      }
+
+      loggedIn = true;
+
+      const parsed = parseModels(payload);
+
+      const rawRecords: Record<string, Record<string, unknown>> = {};
+
+      const registerRaw = (id: unknown, source: unknown) => {
+        if (typeof id !== 'string' || !id.trim()) return;
+        if (!source || typeof source !== 'object') return;
+        if (!(id.trim() in rawRecords)) {
+          rawRecords[id.trim()] = source as Record<string, unknown>;
+        }
+      };
+
+      const traverse = (input: unknown) => {
+        if (Array.isArray(input)) {
+          for (const item of input) {
+            if (item && typeof item === 'object') {
+              const record = item as Record<string, unknown>;
+              registerRaw(record.id ?? record.name, record);
+              traverse(record);
+            }
+          }
+          return;
+        }
+
+        if (input && typeof input === 'object') {
+          const obj = input as Record<string, unknown>;
+          registerRaw(obj.id ?? obj.name, obj);
+
+          for (const [key, value] of Object.entries(obj)) {
+            if (key === 'totals' || key === 'summary' || key === 'meta') continue;
+            if (Array.isArray(value) || (value && typeof value === 'object')) {
+              traverse(value);
+            }
+          }
+        }
+      };
+
+      traverse(payload);
+
+      const normalizeContext = (value: unknown): number | string | undefined => {
+        if (value == null) return undefined;
+        if (typeof value === 'number' && Number.isFinite(value)) return value;
+        if (typeof value === 'string' && value.trim()) {
+          const numeric = Number(value);
+          return Number.isFinite(numeric) ? numeric : value.trim();
+        }
+        return undefined;
+      };
+
+      const coerceQuantization = (value: unknown) =>
+        typeof value === 'string' && value.trim() ? value.trim() : undefined;
+
+      const numberOrNull = (value: unknown) => {
+        if (typeof value === 'number' && Number.isFinite(value)) return value;
+        if (typeof value === 'string') {
+          const numeric = Number(value);
+          if (Number.isFinite(numeric)) return numeric;
+        }
+        return undefined;
+      };
+
+      const toDisplayModel = (model: ParsedModel): ModelRow => {
+        const raw = rawRecords[model.id] ?? {};
+        const pricing = (raw.pricing as Record<string, unknown> | undefined) ?? {};
+        const ctxValue = normalizeContext(
+          model.context_length ?? raw.context_length ?? raw.context ?? raw.ctx
+        );
+        const maxValue = normalizeContext(
+          raw.max_completion_tokens ??
+            raw.maxCompletion ??
+            raw.max_tokens ??
+            raw.maxTokens ??
+            raw.maxOutputTokens ??
+            raw.max_completion ??
+            model.context_length
+        );
+
+        return {
+          id: model.id,
+          quantization:
+            model.quantization ??
+            coerceQuantization(raw.quantization ?? raw.q ?? raw.dtype ?? raw.format),
+          context: ctxValue,
+          maxCompletion: maxValue,
+          promptPrice: formatPrice(pricing.prompt ?? pricing.input ?? raw.prompt_price),
+          completionPrice: formatPrice(pricing.completion ?? pricing.output ?? raw.completion_price),
+          speed: typeof raw.speed === 'number' ? raw.speed : numberOrNull(raw.tokens_per_second)
+        } satisfies ModelRow;
+      };
+
+      const display = parsed.map(toDisplayModel).sort((a, b) => a.id.localeCompare(b.id));
+
+      models = display;
+
+      if (!display.length) {
+        modelsError = 'No models available for your plan yet.';
+      }
+    } catch (error) {
+      console.warn('Failed to load pricing models', error);
+      models = [];
+      modelsError = 'Unable to load model catalog right now. Please try again later.';
+    } finally {
+      loadingModels = false;
+    }
+  }
 
   const ensureSession = async () => {
     const result = await request('/user-api/credits');
@@ -142,7 +228,7 @@
       return false;
     }
     const payload = result.json ?? result.text;
-    const signedOut = detectSignedOut(payload);
+    const signedOut = detectSignedOut(payload, { status: result.status });
     loggedIn = !signedOut;
     return !signedOut;
   };
@@ -163,7 +249,7 @@
       }
 
       const payload = result.json ?? result.text;
-      if (detectSignedOut(payload)) {
+      if (detectSignedOut(payload, { status: result.status })) {
         loggedIn = false;
         currentPlan = 'free';
         return;
@@ -178,8 +264,14 @@
 
       if (payload && typeof payload === 'object') {
         const record = payload as Record<string, unknown>;
-        const planValue = record.plan ?? record.current_plan ?? record.tier ?? record.name ?? 'free';
-        currentPlan = toPlanId(String(planValue));
+        const planValue =
+          record.plan ??
+          record.current_plan ??
+          record.tier ??
+          record.name ??
+          record.status ??
+          'free';
+        currentPlan = toPlanId(planValue);
         return;
       }
 
@@ -187,55 +279,6 @@
       planError = 'Unexpected plan response. Defaulting to Free tier.';
     } finally {
       loadingPlan = false;
-    }
-  }
-
-  async function loadModels() {
-    loadingModels = true;
-    modelsError = null;
-    try {
-      const result = await request('/v2/models');
-      if (!result.ok) throw new Error('Unable to load models');
-      const payload = result.json ?? result.text;
-
-      let list: any[] = [];
-      if (Array.isArray(payload)) {
-        list = payload;
-      } else if (payload && typeof payload === 'object') {
-        const record = payload as Record<string, unknown>;
-        if (Array.isArray(record.data)) {
-          list = record.data as any[];
-        } else if (Array.isArray(record.models)) {
-          list = record.models as any[];
-        }
-      }
-
-      models = list.map((model) => {
-        const pricing = model?.pricing ?? {};
-        const promptPrice = formatPrice(pricing.prompt ?? pricing.input);
-        const completionPrice = formatPrice(pricing.completion ?? pricing.output);
-        return {
-          id: model?.id ?? model?.name ?? 'unknown-model',
-          quantization: model?.quantization ?? model?.q ?? '—',
-          context: model?.context_length ?? model?.contextLength ?? model?.context ?? '—',
-          maxCompletion: model?.max_completion_tokens ?? model?.maxTokens ?? '—',
-          promptPrice,
-          completionPrice,
-          speed: Number.isFinite(Number(model?.speed ?? model?.tokens_per_second))
-            ? Number(model?.speed ?? model?.tokens_per_second)
-            : undefined
-        } satisfies ModelRow;
-      });
-
-      if (!models.length) {
-        modelsError = 'No models returned from the pricing API.';
-      }
-    } catch (error) {
-      console.warn('Failed to load pricing models', error);
-      models = [];
-      modelsError = 'Unable to load model catalog right now. Please try again later.';
-    } finally {
-      loadingModels = false;
     }
   }
 
